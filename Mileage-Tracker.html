@@ -61,6 +61,17 @@ table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-ali
 <header><div>Mileage Log</div><small id="ver"></small></header>
 <main>
 <section class="tab on" id="tab-trip">
+  <div class="card" id="locHelp" style="display:none;border-color:#f5c26b;background:#fff8ec">
+    <h2 style="color:var(--warn)">Location is blocked</h2>
+    <div style="font-size:14px">Live GPS needs location permission. To turn it on:</div>
+    <ol style="font-size:14px;padding-left:20px;margin:8px 0">
+      <li>Tap <b>Open Chrome settings</b> below (or the lock icon next to the web address).</li>
+      <li>Go to <b>Permissions → Location</b> and choose <b>Allow</b> (turn on <b>Precise</b>).</li>
+      <li>Come back here and tap <b>Try again</b>.</li>
+    </ol>
+    <div class="row"><button id="btnOpenSet">Open Chrome settings</button><button class="sec" id="btnRetryLoc">Try again</button></div>
+    <div class="mut" style="margin-top:8px">Also make sure phone Location is switched on in quick settings. You can still use <b>Enter trip</b> without GPS.</div>
+  </div>
   <div class="card">
     <div class="seg" id="modeSeg"><button class="on" data-m="live">Live GPS</button><button data-m="manual">Enter trip</button></div>
   </div>
@@ -143,7 +154,7 @@ table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-ali
     <div class="mut">All data stays on this phone. CRA asks you to keep records for 6 years, so save a backup file now and then.</div>
     <div class="row" style="margin-top:10px"><button class="sec" id="btnBackup">Save backup</button><button class="sec" id="btnRestore">Restore</button></div>
     <input type="file" id="fileRestore" accept=".json" style="display:none">
-    <div class="mut" style="margin-top:10px">Distances: live trips use GPS (filtered for accuracy). Entered trips use OpenStreetMap routing (a driving-route estimate). Addresses come from OpenStreetMap. No Google account or key is used.</div>
+    <div class="mut" style="margin-top:10px">Distances: live trips use GPS (filtered for accuracy). Entered trips use OpenStreetMap routing (a driving-route estimate). Addresses come from OpenStreetMap data (Photon search, Nominatim backup); if one is missing, type it in full or enter the distance yourself. No Google account or key is used.</div>
   </div>
 </section>
 </main>
@@ -158,7 +169,7 @@ table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-ali
 <script>
 (function () {
 'use strict';
-var APP_VERSION = '1.0.0';
+var APP_VERSION = '1.0.3';
 var TRIPS_KEY = 'mileageTrips.v1', SET_KEY = 'mileageSettings.v1', ODO_KEY = 'mileageOdo.v1', EXP_KEY = 'mileageExpenses.v1';
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -190,16 +201,30 @@ function hav(a, b) {
   return 2 * R * Math.asin(Math.sqrt(x));
 }
 function shortAddr(r) {
+  if (r.label) { return r.label; }
   var a = r.address || {};
   var street = [a.house_number, a.road].filter(Boolean).join(' ');
   var city = a.city || a.town || a.village || a.suburb || a.municipality || '';
   var parts = [street || r.name || '', city, a.state_code || a.state || ''].filter(Boolean);
   return parts.length ? parts.join(', ') : (r.display_name || '').split(',').slice(0, 3).join(',');
 }
-function nomSearch(q) {
+var biasPt = null;
+function nomSearchOnly(q) {
   return fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=' + encodeURIComponent(q)).then(function (r) { return r.json(); });
 }
-function nomReverse(p) {
+// Photon (OpenStreetMap data) gives better as-you-type matches; Nominatim is the fallback.
+function nomSearch(q) {
+  var url = 'https://photon.komoot.io/api/?limit=6&lang=en&q=' + encodeURIComponent(q) + (biasPt ? '&lat=' + biasPt.lat + '&lon=' + biasPt.lon : '');
+  return fetch(url).then(function (r) { if (!r.ok) { throw new Error('photon'); } return r.json(); }).then(function (j) {
+    var out = (j.features || []).map(function (f) {
+      var p = f.properties || {}, street = p.street ? [p.housenumber, p.street].filter(Boolean).join(' ') : (p.name || '');
+      var label = [street, p.city || p.district || p.county, p.state, p.postcode].filter(Boolean).join(', ');
+      return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], label: p.name && p.street && p.name !== p.street ? p.name + ', ' + label : label };
+    }).filter(function (r) { return r.label; });
+    if (!out.length) { throw new Error('empty'); }
+    return out;
+  }).catch(function () { return nomSearchOnly(q); });
+}function nomReverse(p) {
   return fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=' + p.lat + '&lon=' + p.lon).then(function (r) { return r.json(); }).then(shortAddr);
 }
 function route(a, b) {
@@ -212,7 +237,7 @@ function route(a, b) {
 function getPos() {
   return new Promise(function (res, rej) {
     if (!navigator.geolocation) { rej(new Error('GPS not available')); return; }
-    navigator.geolocation.getCurrentPosition(function (p) { res({ lat: p.coords.latitude, lon: p.coords.longitude }); }, function (e) { rej(new Error(e.message || 'Location denied')); }, { enableHighAccuracy: true, timeout: 15000 });
+    navigator.geolocation.getCurrentPosition(function (p) { res({ lat: p.coords.latitude, lon: p.coords.longitude }); }, function (e) { if (e.code === 1) { showLocHelp(true); } rej(new Error(e.message || 'Location denied')); }, { enableHighAccuracy: true, timeout: 15000 });
   });
 }
 
@@ -274,6 +299,7 @@ function setLiveUi() {
 function reverseStart(pt) { nomReverse(pt).then(function (a) { live.from = a; }).catch(function () { live.from = r1(pt.lat) + ', ' + r1(pt.lon); }); }
 function onPos(p) {
   var c = p.coords, pt = { lat: c.latitude, lon: c.longitude, t: p.timestamp };
+  biasPt = pt;
   $('gpsStatus').textContent = 'GPS accuracy ±' + Math.round(c.accuracy) + ' m';
   if (live.paused || c.accuracy > 50) { return; }
   if (!live.startPt) { live.startPt = pt; reverseStart(pt); }
@@ -291,7 +317,7 @@ $('btnStart').addEventListener('click', function () {
   if (!navigator.geolocation) { toast('GPS not available on this device'); return; }
   live = { on: true, paused: false, km: 0, last: null, watch: null, start: Date.now(), from: '', startPt: null, lock: null };
   $('liveKm').textContent = '0.0'; $('liveInfo').textContent = 'Recording… keep this screen on.';
-  live.watch = navigator.geolocation.watchPosition(onPos, function (e) { $('gpsStatus').textContent = 'GPS: ' + (e.message || 'error'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  live.watch = navigator.geolocation.watchPosition(onPos, function (e) { $('gpsStatus').textContent = 'GPS: ' + (e.message || 'error'); if (e.code === 1) { showLocHelp(true); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
   if (navigator.wakeLock) { navigator.wakeLock.request('screen').then(function (l) { live.lock = l; }).catch(function () { }); }
   setLiveUi();
 });
@@ -336,7 +362,7 @@ bindSuggest('mFrom', 'sugFrom', function (p) { mFromPt = p; });
 bindSuggest('mTo', 'sugTo', function (p) { mToPt = p; });
 $('btnHere').addEventListener('click', function () {
   $('calcStatus').textContent = 'Getting your location…';
-  getPos().then(function (p) { mFromPt = p; return nomReverse(p); }).then(function (a) { $('mFrom').value = a; $('calcStatus').textContent = ''; })
+  getPos().then(function (p) { mFromPt = p; biasPt = p; return nomReverse(p); }).then(function (a) { $('mFrom').value = a; $('calcStatus').textContent = ''; })
     .catch(function (e) { $('calcStatus').textContent = e.message; });
 });
 function resolve(inputId, pt) {
@@ -469,7 +495,36 @@ $('fileRestore').addEventListener('change', function () {
 });
 
 if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () { }); }
-if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) { navigator.serviceWorker.register('service-worker.js').catch(function () { }); }
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  var hadController = !!navigator.serviceWorker.controller, reloading = false, needReload = false;
+  function doReload() { if (!reloading && !live.on && !pending) { reloading = true; location.reload(); } else { needReload = true; } }
+  navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadController) { doReload(); } });
+  navigator.serviceWorker.register('service-worker.js').then(function (reg) {
+    reg.update().catch(function () { });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible') { return; }
+      reg.update().catch(function () { });
+      if (needReload) { doReload(); }
+    });
+    setInterval(function () { reg.update().catch(function () { }); }, 30 * 60 * 1000);
+  }).catch(function () { });
+}
+function showLocHelp(on) { $('locHelp').style.display = on ? '' : 'none'; }
+var isAndroid = /Android/i.test(navigator.userAgent);
+$('btnOpenSet').addEventListener('click', function () {
+  if (isAndroid) { location.href = 'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.chrome;end'; }
+  toast('In Chrome: ⋮ → Settings → Site settings → Location, or tap the lock icon by the address');
+});
+$('btnRetryLoc').addEventListener('click', function () {
+  getPos().then(function () { showLocHelp(false); $('gpsStatus').textContent = ''; toast('Location is on'); })
+    .catch(function () { toast('Still blocked. Allow Location in settings, then try again'); });
+});
+if (navigator.permissions && navigator.permissions.query) {
+  navigator.permissions.query({ name: 'geolocation' }).then(function (st) {
+    showLocHelp(st.state === 'denied');
+    st.onchange = function () { showLocHelp(st.state === 'denied'); };
+  }).catch(function () { });
+}
 window.__mileage = { showTab: showTab };
 })();
 </script>

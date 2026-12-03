@@ -9,3 +9,6 @@ Single-file PWA (`Mileage-Tracker.html`, `manifest.json`, `service-worker.js`, `
 - **Release:** bump `APP_VERSION` and the service worker `CACHE_NAME` together. Hosting: upload the folder contents by hand (same as Stay Mindful).
 - **Backup repo:** this folder is under `other\`; follow the user's rule for Stay Mindful and do not push it to AutoBat-Backup unless the user says otherwise.
 - **Limits to remember:** OSRM public demo server and Nominatim are free best-effort services (light use only); entered-trip distances are route estimates, not odometer readings.
+- **Self-update:** service worker is network-first (`no-cache`); the page calls `reg.update()` on load, on return to the app and every 30 min, and reloads once on `controllerchange` (deferred while a live trip is recording or a trip is awaiting details, then applied on next visibility change).
+- **Location help (v1.0.2):** `#locHelp` banner shows when the Permissions API reports geolocation denied or a GPS call returns error code 1; has steps, a best-effort Android intent button to Chrome app settings (web pages cannot open site settings directly), and Try again.
+- **Address search (v1.0.3):** Photon (photon.komoot.io, free, no key, biased to the last known GPS position) first, Nominatim as fallback; results normalised to {lat, lon, label}. Google was declined (user wants free only).
