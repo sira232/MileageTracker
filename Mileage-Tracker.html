@@ -169,7 +169,7 @@ table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-ali
 <script>
 (function () {
 'use strict';
-var APP_VERSION = '1.0.3';
+var APP_VERSION = '1.0.4';
 var TRIPS_KEY = 'mileageTrips.v1', SET_KEY = 'mileageSettings.v1', ODO_KEY = 'mileageOdo.v1', EXP_KEY = 'mileageExpenses.v1';
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -242,7 +242,7 @@ function getPos() {
 }
 
 var mode = 'live';
-var live = { on: false, paused: false, km: 0, last: null, watch: null, start: 0, from: '', startPt: null, lock: null };
+var live = { on: false, paused: false, km: 0, last: null, watch: null, start: 0, from: '', startPt: null, lock: null, fillPending: false, hiddenAt: 0, gapKm: 0, gaps: 0 };
 $('modeSeg').addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b || live.on) { return; }
   mode = b.getAttribute('data-m');
@@ -282,7 +282,7 @@ $('btnSave').addEventListener('click', function () {
     to: mode === 'live' ? pending.to : $('mTo').value.trim(),
     km: r1(km), type: tripType, purpose: purpose, dest: $('dDest').value.trim(),
     odoS: parseFloat($('dOdoS').value) || null, odoE: parseFloat($('dOdoE').value) || null,
-    src: mode === 'live' ? 'gps' : 'route'
+    src: mode === 'live' ? (pending.gapKm > 0 ? 'gps+route' : 'gps') : 'route', gapKm: mode === 'live' ? pending.gapKm : 0
   };
   trips.push(t); save(TRIPS_KEY, trips);
   toast('Saved ' + fmt(t.km) + ' km · ' + t.type);
@@ -303,6 +303,7 @@ function onPos(p) {
   $('gpsStatus').textContent = 'GPS accuracy ±' + Math.round(c.accuracy) + ' m';
   if (live.paused || c.accuracy > 50) { return; }
   if (!live.startPt) { live.startPt = pt; reverseStart(pt); }
+  if (live.fillPending) { live.fillPending = false; fillGap(pt); return; }
   if (live.last) {
     var d = hav(live.last, pt), dt = (pt.t - live.last.t) / 3600000;
     var minStep = Math.max(0.015, c.accuracy / 1000 * 0.5);
@@ -313,9 +314,24 @@ function onPos(p) {
   live.last = pt;
   $('liveKm').textContent = fmt(live.km);
 }
+// While the app is hidden the browser stops GPS, so add the driving-route distance for the missed stretch.
+function fillGap(pt) {
+  var from = live.last; live.last = pt;
+  if (!from) { return; }
+  var straight = hav(from, pt);
+  if (straight < 0.15) { return; }
+  var cur = live;
+  route(from, pt).catch(function () { return straight * 1.3; }).then(function (km) {
+    cur.km += km; cur.gapKm += km; cur.gaps++;
+    if (cur === live && live.on) {
+      $('liveKm').textContent = fmt(live.km);
+      $('liveInfo').textContent = 'Recording… added ' + fmt(cur.gapKm) + ' km for time the app was in the background.';
+    }
+  });
+}
 $('btnStart').addEventListener('click', function () {
   if (!navigator.geolocation) { toast('GPS not available on this device'); return; }
-  live = { on: true, paused: false, km: 0, last: null, watch: null, start: Date.now(), from: '', startPt: null, lock: null };
+  live = { on: true, paused: false, km: 0, last: null, watch: null, start: Date.now(), from: '', startPt: null, lock: null, fillPending: false, hiddenAt: 0, gapKm: 0, gaps: 0 };
   $('liveKm').textContent = '0.0'; $('liveInfo').textContent = 'Recording… keep this screen on.';
   live.watch = navigator.geolocation.watchPosition(onPos, function (e) { $('gpsStatus').textContent = 'GPS: ' + (e.message || 'error'); if (e.code === 1) { showLocHelp(true); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
   if (navigator.wakeLock) { navigator.wakeLock.request('screen').then(function (l) { live.lock = l; }).catch(function () { }); }
@@ -328,12 +344,16 @@ $('btnStop').addEventListener('click', function () {
   var endPt = live.last, km = live.km, st = live.start;
   live.on = false; setLiveUi();
   if (!(km > 0.05)) { $('liveInfo').textContent = 'No distance recorded.'; toast('Trip too short, not saved'); return; }
-  pending = { km: r1(km), date: dateOf(new Date(st)), start: timeStr(st), end: timeStr(Date.now()), from: live.from || '', to: '' };
-  $('liveInfo').textContent = fmt(km) + ' km recorded. Add details below.';
+  pending = { km: r1(km), date: dateOf(new Date(st)), start: timeStr(st), end: timeStr(Date.now()), from: live.from || '', to: '', gapKm: r1(live.gapKm) };
+  $('liveInfo').textContent = fmt(km) + ' km recorded' + (pending.gapKm > 0 ? ' (incl. ' + fmt(pending.gapKm) + ' km estimated while the app was in the background)' : '') + '. Add details below.';
   $('detailCard').style.display = '';
   if (endPt) { nomReverse(endPt).then(function (a) { if (pending) { pending.to = a; } }).catch(function () { }); }
 });
 document.addEventListener('visibilitychange', function () {
+  if (live.on && !live.paused) {
+    if (document.visibilityState === 'hidden') { live.hiddenAt = Date.now(); }
+    else if (live.hiddenAt && Date.now() - live.hiddenAt > 15000) { live.fillPending = true; live.hiddenAt = 0; }
+  }
   if (live.on && document.visibilityState === 'visible' && navigator.wakeLock) { navigator.wakeLock.request('screen').then(function (l) { live.lock = l; }).catch(function () { }); }
 });
 window.addEventListener('beforeunload', function (e) { if (live.on) { e.preventDefault(); e.returnValue = ''; } });
@@ -446,7 +466,7 @@ function buildPrint(y, s, exp) {
     '<h2 style="margin-top:14px">Business trips</h2><table><tr><th>Date</th><th>Time</th><th>From</th><th>To</th><th>Purpose</th><th class="r">Km</th></tr>' +
     (bt.length ? bt.map(function (t) { return '<tr><td>' + esc(t.date) + '</td><td>' + esc(t.start ? t.start + (t.end ? '–' + t.end : '') : '') + '</td><td>' + esc(t.from) + '</td><td>' + esc(t.to || t.dest) + (t.to && t.dest ? ' (' + esc(t.dest) + ')' : '') + '</td><td>' + esc(t.purpose) + '</td><td class="r">' + fmt(t.km) + '</td></tr>'; }).join('') : '<tr><td colspan="6">No business trips</td></tr>') +
     '<tr><td colspan="5" class="r"><b>Total business km</b></td><td class="r"><b>' + fmt(s.biz) + '</b></td></tr></table>' +
-    '<p class="mut" style="margin-top:10px">Keep this log and supporting documents for 6 years. Distances recorded by GPS or estimated by driving route; confirm against your odometer.</p></div>';
+    '<p class="mut" style="margin-top:10px">Keep this log and supporting documents for 6 years. Distances recorded by GPS, with any time the app was in the background estimated by driving route; confirm against your odometer.</p></div>';
 }
 $('btnPrint').addEventListener('click', function () { renderReport(); window.print(); });
 function csvCell(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
