@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Mileage Log</title>
+<style>
+:root { --ink:#16222a; --mut:#6b7780; --bg:#f4f7f6; --card:#fff; --line:#e1e8e6; --teal:#0f766e; --teal2:#14b8a6; --warn:#b45309; --bad:#b91c1c; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding-bottom:84px; }
+header { padding:calc(14px + env(safe-area-inset-top)) 16px 10px; font-size:20px; font-weight:800; display:flex; justify-content:space-between; align-items:center; }
+header small { font-size:12px; font-weight:600; color:var(--mut); }
+main { padding:0 14px; max-width:720px; margin:0 auto; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); margin:0 0 10px; }
+label { display:block; font-size:12px; font-weight:700; color:var(--mut); margin:10px 0 4px; }
+input, select, textarea { width:100%; font:inherit; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
+textarea { resize:vertical; min-height:44px; }
+button { font:inherit; font-weight:700; border:0; border-radius:12px; padding:12px 16px; background:var(--teal); color:#fff; cursor:pointer; }
+button.sec { background:#e6f2f0; color:var(--teal); }
+button.bad { background:#fde8e8; color:var(--bad); }
+button.big { width:100%; padding:18px; font-size:18px; }
+button:disabled { opacity:.5; }
+.row { display:flex; gap:8px; } .row > * { flex:1; }
+.seg { display:flex; background:#e6f2f0; border-radius:12px; padding:3px; }
+.seg button { background:transparent; color:var(--teal); flex:1; padding:10px; }
+.seg button.on { background:var(--teal); color:#fff; }
+.big-km { font-size:54px; font-weight:800; text-align:center; letter-spacing:-.02em; }
+.big-km span { font-size:18px; color:var(--mut); font-weight:600; }
+.mut { color:var(--mut); font-size:13px; }
+.tab { display:none; } .tab.on { display:block; }
+nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff; border-top:1px solid var(--line); padding:6px 6px calc(6px + env(safe-area-inset-bottom)); }
+nav button { flex:1; background:transparent; color:var(--mut); font-size:11px; padding:6px 2px; display:flex; flex-direction:column; align-items:center; gap:3px; }
+nav button.on { color:var(--teal); }
+nav svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.list { position:relative; } .sug { position:absolute; left:0; right:0; z-index:5; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 20px rgba(0,0,0,.12); max-height:220px; overflow:auto; }
+.sug div { padding:10px 12px; font-size:14px; border-bottom:1px solid var(--line); } .sug div:last-child { border:0; }
+.trip { display:flex; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); } .trip:last-child { border:0; }
+.trip .km { min-width:64px; font-weight:800; font-size:17px; } .trip .km small { display:block; font-size:11px; font-weight:700; }
+.biz { color:var(--teal); } .per { color:var(--mut); }
+.trip .t { flex:1; font-size:14px; } .trip .t b { display:block; }
+.stats { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; text-align:center; }
+.stats div { background:#f0f7f6; border-radius:12px; padding:10px 4px; } .stats b { display:block; font-size:20px; } .stats span { font-size:11px; color:var(--mut); }
+table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); vertical-align:top; } th { font-size:11px; text-transform:uppercase; color:var(--mut); } td.r, th.r { text-align:right; }
+.toast { position:fixed; left:50%; bottom:96px; transform:translateX(-50%); background:#16222a; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; opacity:0; transition:.25s; pointer-events:none; max-width:90%; text-align:center; z-index:20; }
+.toast.on { opacity:1; }
+.status { font-size:13px; margin-top:6px; }
+#report { display:none; }
+@media print {
+  body { background:#fff; padding:0; } header, main > .tab, nav, .toast, .noprint { display:none !important; }
+  main { max-width:none; padding:0; } #report { display:block !important; }
+  .card { border:0; padding:0; } table { font-size:11px; }
+}
+</style>
+</head>
+<body>
+<header><div>Mileage Log</div><small id="ver"></small></header>
+<main>
+<section class="tab on" id="tab-trip">
+  <div class="card">
+    <div class="seg" id="modeSeg"><button class="on" data-m="live">Live GPS</button><button data-m="manual">Enter trip</button></div>
+  </div>
+
+  <div id="liveBox">
+    <div class="card">
+      <div class="big-km"><span id="liveKm" style="font-size:54px;color:inherit;font-weight:800">0.0</span><span> km</span></div>
+      <div class="mut" style="text-align:center" id="liveInfo">Ready. Keep the screen on while driving (a phone mount works best).</div>
+      <div class="status" id="gpsStatus" style="text-align:center"></div>
+      <div style="margin-top:12px"><button class="big" id="btnStart">Start trip</button></div>
+      <div class="row" style="margin-top:8px"><button class="sec" id="btnPause" style="display:none">Pause</button><button class="bad" id="btnStop" style="display:none">Stop &amp; save</button></div>
+    </div>
+  </div>
+
+  <div id="manualBox" style="display:none">
+    <div class="card">
+      <label>Date</label><input type="date" id="mDate">
+      <label>From</label>
+      <div class="list"><input id="mFrom" placeholder="Start address" autocomplete="off"><div class="sug" id="sugFrom" style="display:none"></div></div>
+      <button class="sec" id="btnHere" style="margin-top:6px">Use my current location</button>
+      <label>To</label>
+      <div class="list"><input id="mTo" placeholder="Destination address" autocomplete="off"><div class="sug" id="sugTo" style="display:none"></div></div>
+      <label><input type="checkbox" id="mRound" style="width:auto;margin-right:6px">Round trip (double the distance)</label>
+      <button id="btnCalc" style="margin-top:8px;width:100%">Calculate distance</button>
+      <div class="status mut" id="calcStatus"></div>
+      <label>Distance (km)</label><input type="number" step="0.1" inputmode="decimal" id="mKm">
+    </div>
+  </div>
+
+  <div class="card" id="detailCard" style="display:none">
+    <h2>Trip details</h2>
+    <div class="seg" id="typeSeg"><button class="on" data-t="business">Business</button><button data-t="personal">Personal</button></div>
+    <label>Purpose of trip (CRA needs this for business)</label>
+    <input id="dPurpose" placeholder="e.g. Client meeting, site visit, delivery">
+    <label>Destination / client (optional)</label>
+    <input id="dDest" placeholder="Name of place or client">
+    <div class="row">
+      <div><label>Odometer start (optional)</label><input type="number" inputmode="numeric" id="dOdoS"></div>
+      <div><label>Odometer end (optional)</label><input type="number" inputmode="numeric" id="dOdoE"></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="btnSave">Save trip</button><button class="bad" id="btnDiscard">Discard</button></div>
+  </div>
+</section>
+
+<section class="tab" id="tab-log">
+  <div class="card">
+    <h2>Trips</h2>
+    <div class="row"><select id="fYear"></select><select id="fType"><option value="all">All</option><option value="business">Business</option><option value="personal">Personal</option></select></div>
+    <div id="logList" style="margin-top:8px"></div>
+  </div>
+</section>
+
+<section class="tab" id="tab-report">
+  <div class="card noprint">
+    <h2>CRA vehicle logbook</h2>
+    <select id="rYear"></select>
+    <div class="stats" style="margin-top:10px"><div><b id="sBiz">0</b><span>Business km</span></div><div><b id="sTot">0</b><span>Total km</span></div><div><b id="sPct">0%</b><span>Business use</span></div></div>
+    <div class="mut" style="margin-top:8px">Total km = the whole year's driving (business + personal). If you don't enter yearly odometer readings in Settings, total km is the sum of the trips logged here.</div>
+    <label>Total vehicle expenses for the year (fuel, insurance, repairs, lease/interest, etc.)</label>
+    <input type="number" step="0.01" inputmode="decimal" id="rExp" placeholder="e.g. 9800.00">
+    <div class="status" id="rClaim"></div>
+    <div class="row" style="margin-top:12px"><button id="btnPrint">Print / save PDF</button><button class="sec" id="btnCsv">Download CSV</button></div>
+  </div>
+  <div id="report"></div>
+</section>
+
+<section class="tab" id="tab-set">
+  <div class="card">
+    <h2>Vehicle</h2>
+    <label>Your name (for the report)</label><input id="sName">
+    <label>Vehicle (make / model / year)</label><input id="sVeh">
+    <label>Plate (optional)</label><input id="sPlate">
+    <label>Odometer on Jan 1 of the selected report year</label><input type="number" inputmode="numeric" id="sOdoStart">
+    <label>Odometer on Dec 31 of the selected report year</label><input type="number" inputmode="numeric" id="sOdoEnd">
+    <div class="mut">Odometer values are stored per year (the year chosen on the Report tab).</div>
+    <button id="btnSettings" style="margin-top:12px;width:100%">Save</button>
+  </div>
+  <div class="card">
+    <h2>Backup</h2>
+    <div class="mut">All data stays on this phone. CRA asks you to keep records for 6 years, so save a backup file now and then.</div>
+    <div class="row" style="margin-top:10px"><button class="sec" id="btnBackup">Save backup</button><button class="sec" id="btnRestore">Restore</button></div>
+    <input type="file" id="fileRestore" accept=".json" style="display:none">
+    <div class="mut" style="margin-top:10px">Distances: live trips use GPS (filtered for accuracy). Entered trips use OpenStreetMap routing (a driving-route estimate). Addresses come from OpenStreetMap. No Google account or key is used.</div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<nav id="nav">
+  <button class="on" data-tab="trip"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>Trip</button>
+  <button data-tab="log"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></svg>Log</button>
+  <button data-tab="report"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>Report</button>
+  <button data-tab="set"><svg viewBox="0 0 24 24"><path d="M4 7.5h9M18 7.5h2M4 16.5h2M11 16.5h9"/><circle cx="15.5" cy="7.5" r="2.2"/><circle cx="8.5" cy="16.5" r="2.2"/></svg>Settings</button>
+</nav>
+
+<script>
+(function () {
+'use strict';
+var APP_VERSION = '1.0.0';
+var TRIPS_KEY = 'mileageTrips.v1', SET_KEY = 'mileageSettings.v1', ODO_KEY = 'mileageOdo.v1', EXP_KEY = 'mileageExpenses.v1';
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
+function save(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+function dateOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function todayStr() { return dateOf(new Date()); }
+function timeStr(ts) { var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function r1(n) { return Math.round(n * 10) / 10; }
+function fmt(n) { return r1(n).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+function toast(m) { var t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('on'); }, 2600); }
+$('ver').textContent = 'v' + APP_VERSION;
+
+var trips = load(TRIPS_KEY, []);
+var settings = load(SET_KEY, {});
+
+function showTab(n) {
+  ['trip', 'log', 'report', 'set'].forEach(function (t) { $('tab-' + t).classList.toggle('on', t === n); });
+  Array.prototype.forEach.call($('nav').children, function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === n); });
+  if (n === 'log') { renderLog(); } if (n === 'report') { renderReport(); } if (n === 'set') { fillSettings(); }
+  window.scrollTo(0, 0);
+}
+$('nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { showTab(b.getAttribute('data-tab')); } });
+
+function hav(a, b) {
+  var R = 6371.0088, rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function shortAddr(r) {
+  var a = r.address || {};
+  var street = [a.house_number, a.road].filter(Boolean).join(' ');
+  var city = a.city || a.town || a.village || a.suburb || a.municipality || '';
+  var parts = [street || r.name || '', city, a.state_code || a.state || ''].filter(Boolean);
+  return parts.length ? parts.join(', ') : (r.display_name || '').split(',').slice(0, 3).join(',');
+}
+function nomSearch(q) {
+  return fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=' + encodeURIComponent(q)).then(function (r) { return r.json(); });
+}
+function nomReverse(p) {
+  return fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=' + p.lat + '&lon=' + p.lon).then(function (r) { return r.json(); }).then(shortAddr);
+}
+function route(a, b) {
+  return fetch('https://router.project-osrm.org/route/v1/driving/' + a.lon + ',' + a.lat + ';' + b.lon + ',' + b.lat + '?overview=false')
+    .then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.routes || !j.routes.length) { throw new Error('no route'); }
+      return j.routes[0].distance / 1000;
+    });
+}
+function getPos() {
+  return new Promise(function (res, rej) {
+    if (!navigator.geolocation) { rej(new Error('GPS not available')); return; }
+    navigator.geolocation.getCurrentPosition(function (p) { res({ lat: p.coords.latitude, lon: p.coords.longitude }); }, function (e) { rej(new Error(e.message || 'Location denied')); }, { enableHighAccuracy: true, timeout: 15000 });
+  });
+}
+
+var mode = 'live';
+var live = { on: false, paused: false, km: 0, last: null, watch: null, start: 0, from: '', startPt: null, lock: null };
+$('modeSeg').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b || live.on) { return; }
+  mode = b.getAttribute('data-m');
+  Array.prototype.forEach.call($('modeSeg').children, function (x) { x.classList.toggle('on', x === b); });
+  $('liveBox').style.display = mode === 'live' ? '' : 'none';
+  $('manualBox').style.display = mode === 'manual' ? '' : 'none';
+  $('detailCard').style.display = mode === 'manual' ? '' : 'none';
+  if (mode === 'manual') { $('mDate').value = todayStr(); }
+  pending = null;
+});
+
+var tripType = 'business', pending = null, mFromPt = null, mToPt = null;
+$('typeSeg').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) { return; }
+  tripType = b.getAttribute('data-t');
+  Array.prototype.forEach.call($('typeSeg').children, function (x) { x.classList.toggle('on', x === b); });
+});
+function resetDetails() {
+  ['dPurpose', 'dDest', 'dOdoS', 'dOdoE', 'mFrom', 'mTo', 'mKm'].forEach(function (i) { $(i).value = ''; });
+  $('mRound').checked = false; $('calcStatus').textContent = '';
+  tripType = 'business';
+  Array.prototype.forEach.call($('typeSeg').children, function (x) { x.classList.toggle('on', x.getAttribute('data-t') === 'business'); });
+  pending = null; mFromPt = mToPt = null;
+  if (mode === 'live') { $('detailCard').style.display = 'none'; }
+}
+$('btnDiscard').addEventListener('click', function () { resetDetails(); $('liveKm').textContent = '0.0'; $('liveInfo').textContent = 'Ready.'; });
+$('btnSave').addEventListener('click', function () {
+  var km = parseFloat(mode === 'live' ? (pending && pending.km) : $('mKm').value);
+  if (!(km > 0)) { toast('Enter a distance first'); return; }
+  var purpose = $('dPurpose').value.trim();
+  if (tripType === 'business' && !purpose) { toast('Add the purpose of the business trip'); $('dPurpose').focus(); return; }
+  var t = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    date: mode === 'live' ? pending.date : ($('mDate').value || todayStr()),
+    start: mode === 'live' ? pending.start : '', end: mode === 'live' ? pending.end : '',
+    from: mode === 'live' ? pending.from : $('mFrom').value.trim(),
+    to: mode === 'live' ? pending.to : $('mTo').value.trim(),
+    km: r1(km), type: tripType, purpose: purpose, dest: $('dDest').value.trim(),
+    odoS: parseFloat($('dOdoS').value) || null, odoE: parseFloat($('dOdoE').value) || null,
+    src: mode === 'live' ? 'gps' : 'route'
+  };
+  trips.push(t); save(TRIPS_KEY, trips);
+  toast('Saved ' + fmt(t.km) + ' km · ' + t.type);
+  resetDetails(); $('liveKm').textContent = '0.0'; $('liveInfo').textContent = 'Ready.';
+  if (mode === 'manual') { $('mDate').value = todayStr(); }
+});
+
+function setLiveUi() {
+  $('btnStart').style.display = live.on ? 'none' : '';
+  $('btnPause').style.display = live.on ? '' : 'none';
+  $('btnStop').style.display = live.on ? '' : 'none';
+  $('btnPause').textContent = live.paused ? 'Resume' : 'Pause';
+}
+function reverseStart(pt) { nomReverse(pt).then(function (a) { live.from = a; }).catch(function () { live.from = r1(pt.lat) + ', ' + r1(pt.lon); }); }
+function onPos(p) {
+  var c = p.coords, pt = { lat: c.latitude, lon: c.longitude, t: p.timestamp };
+  $('gpsStatus').textContent = 'GPS accuracy ±' + Math.round(c.accuracy) + ' m';
+  if (live.paused || c.accuracy > 50) { return; }
+  if (!live.startPt) { live.startPt = pt; reverseStart(pt); }
+  if (live.last) {
+    var d = hav(live.last, pt), dt = (pt.t - live.last.t) / 3600000;
+    var minStep = Math.max(0.015, c.accuracy / 1000 * 0.5);
+    if (d < minStep) { return; }
+    if (dt > 0 && d / dt > 250) { live.last = pt; return; }
+    live.km += d;
+  }
+  live.last = pt;
+  $('liveKm').textContent = fmt(live.km);
+}
+$('btnStart').addEventListener('click', function () {
+  if (!navigator.geolocation) { toast('GPS not available on this device'); return; }
+  live = { on: true, paused: false, km: 0, last: null, watch: null, start: Date.now(), from: '', startPt: null, lock: null };
+  $('liveKm').textContent = '0.0'; $('liveInfo').textContent = 'Recording… keep this screen on.';
+  live.watch = navigator.geolocation.watchPosition(onPos, function (e) { $('gpsStatus').textContent = 'GPS: ' + (e.message || 'error'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  if (navigator.wakeLock) { navigator.wakeLock.request('screen').then(function (l) { live.lock = l; }).catch(function () { }); }
+  setLiveUi();
+});
+$('btnPause').addEventListener('click', function () { live.paused = !live.paused; live.last = null; $('liveInfo').textContent = live.paused ? 'Paused' : 'Recording… keep this screen on.'; setLiveUi(); });
+$('btnStop').addEventListener('click', function () {
+  navigator.geolocation.clearWatch(live.watch);
+  if (live.lock) { try { live.lock.release(); } catch (e) { } }
+  var endPt = live.last, km = live.km, st = live.start;
+  live.on = false; setLiveUi();
+  if (!(km > 0.05)) { $('liveInfo').textContent = 'No distance recorded.'; toast('Trip too short, not saved'); return; }
+  pending = { km: r1(km), date: dateOf(new Date(st)), start: timeStr(st), end: timeStr(Date.now()), from: live.from || '', to: '' };
+  $('liveInfo').textContent = fmt(km) + ' km recorded. Add details below.';
+  $('detailCard').style.display = '';
+  if (endPt) { nomReverse(endPt).then(function (a) { if (pending) { pending.to = a; } }).catch(function () { }); }
+});
+document.addEventListener('visibilitychange', function () {
+  if (live.on && document.visibilityState === 'visible' && navigator.wakeLock) { navigator.wakeLock.request('screen').then(function (l) { live.lock = l; }).catch(function () { }); }
+});
+window.addEventListener('beforeunload', function (e) { if (live.on) { e.preventDefault(); e.returnValue = ''; } });
+
+function bindSuggest(inputId, listId, setPt) {
+  var inp = $(inputId), list = $(listId), timer;
+  inp.addEventListener('input', function () {
+    setPt(null); clearTimeout(timer);
+    var q = inp.value.trim();
+    if (q.length < 4) { list.style.display = 'none'; return; }
+    timer = setTimeout(function () {
+      nomSearch(q).then(function (rs) {
+        if (!rs.length) { list.style.display = 'none'; return; }
+        list.innerHTML = rs.map(function (r, i) { return '<div data-i="' + i + '">' + esc(shortAddr(r)) + '</div>'; }).join('');
+        list.style.display = '';
+        list.onclick = function (e) {
+          var d = e.target.closest('[data-i]'); if (!d) { return; }
+          var r = rs[+d.getAttribute('data-i')];
+          inp.value = shortAddr(r); setPt({ lat: +r.lat, lon: +r.lon }); list.style.display = 'none';
+        };
+      }).catch(function () { });
+    }, 450);
+  });
+}
+bindSuggest('mFrom', 'sugFrom', function (p) { mFromPt = p; });
+bindSuggest('mTo', 'sugTo', function (p) { mToPt = p; });
+$('btnHere').addEventListener('click', function () {
+  $('calcStatus').textContent = 'Getting your location…';
+  getPos().then(function (p) { mFromPt = p; return nomReverse(p); }).then(function (a) { $('mFrom').value = a; $('calcStatus').textContent = ''; })
+    .catch(function (e) { $('calcStatus').textContent = e.message; });
+});
+function resolve(inputId, pt) {
+  if (pt) { return Promise.resolve(pt); }
+  var q = $(inputId).value.trim();
+  if (!q) { return Promise.reject(new Error('Fill in both addresses')); }
+  return nomSearch(q).then(function (rs) { if (!rs.length) { throw new Error('Address not found: ' + q); } return { lat: +rs[0].lat, lon: +rs[0].lon }; });
+}
+$('btnCalc').addEventListener('click', function () {
+  $('calcStatus').textContent = 'Calculating…'; $('btnCalc').disabled = true;
+  resolve('mFrom', mFromPt).then(function (a) { mFromPt = a; return resolve('mTo', mToPt); }).then(function (b) {
+    mToPt = b; return route(mFromPt, mToPt);
+  }).then(function (km) {
+    var total = km * ($('mRound').checked ? 2 : 1);
+    $('mKm').value = r1(total); $('calcStatus').textContent = 'Driving route: ' + fmt(total) + ' km. You can adjust it below.';
+  }).catch(function (e) { $('calcStatus').textContent = e.message === 'no route' ? 'No driving route found' : (e.message || 'Could not calculate (offline?)'); })
+    .then(function () { $('btnCalc').disabled = false; });
+});
+
+function years() {
+  var ys = {}; ys[new Date().getFullYear()] = 1;
+  trips.forEach(function (t) { ys[t.date.slice(0, 4)] = 1; });
+  return Object.keys(ys).sort().reverse();
+}
+function fillYears(sel) {
+  var cur = sel.value, ys = years();
+  sel.innerHTML = ys.map(function (y) { return '<option>' + y + '</option>'; }).join('');
+  if (ys.indexOf(cur) >= 0) { sel.value = cur; }
+}
+function byTime(a, b) { return (a.date + (a.start || '')).localeCompare(b.date + (b.start || '')); }
+function renderLog() {
+  fillYears($('fYear'));
+  var y = $('fYear').value, ty = $('fType').value;
+  var list = trips.filter(function (t) { return t.date.slice(0, 4) === y && (ty === 'all' || t.type === ty); }).sort(function (a, b) { return byTime(b, a); });
+  $('logList').innerHTML = list.length ? list.map(function (t) {
+    return '<div class="trip"><div class="km ' + (t.type === 'business' ? 'biz' : 'per') + '">' + fmt(t.km) + '<small>' + (t.type === 'business' ? 'BUSINESS' : 'PERSONAL') + '</small></div>' +
+      '<div class="t"><b>' + esc(t.date) + (t.start ? ' · ' + esc(t.start) : '') + '</b>' + esc(t.from || '?') + ' → ' + esc(t.to || t.dest || '?') +
+      (t.purpose ? '<div class="mut">' + esc(t.purpose) + '</div>' : '') + '</div>' +
+      '<div><button class="bad" data-del="' + t.id + '" style="padding:6px 10px">✕</button></div></div>';
+  }).join('') : '<div class="mut">No trips yet.</div>';
+}
+$('fYear').addEventListener('change', renderLog); $('fType').addEventListener('change', renderLog);
+$('logList').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-del]'); if (!b) { return; }
+  if (!confirm('Delete this trip?')) { return; }
+  trips = trips.filter(function (t) { return t.id !== b.getAttribute('data-del'); }); save(TRIPS_KEY, trips); renderLog();
+});
+
+function yearStats(y) {
+  var yt = trips.filter(function (t) { return t.date.slice(0, 4) === y; });
+  var biz = 0, per = 0;
+  yt.forEach(function (t) { if (t.type === 'business') { biz += t.km; } else { per += t.km; } });
+  var odo = load(ODO_KEY, {})[y] || {};
+  var odoTotal = (odo.s != null && odo.e != null && odo.e > odo.s) ? odo.e - odo.s : null;
+  var total = odoTotal != null ? Math.max(odoTotal, biz) : biz + per;
+  return { trips: yt, biz: biz, per: per, total: total, odo: odo, pct: total > 0 ? biz / total * 100 : 0 };
+}
+function renderReport() {
+  fillYears($('rYear'));
+  var y = $('rYear').value, s = yearStats(y), exp = load(EXP_KEY, {})[y] || '';
+  $('sBiz').textContent = fmt(s.biz); $('sTot').textContent = fmt(s.total); $('sPct').textContent = r1(s.pct) + '%';
+  $('rExp').value = exp; claimLine(s, exp); buildPrint(y, s, exp);
+}
+function claimLine(s, exp) {
+  var e = parseFloat(exp);
+  $('rClaim').textContent = e > 0 ? 'Estimated deductible vehicle expenses: $' + (e * s.pct / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' (' + r1(s.pct) + '% of $' + e.toFixed(2) + ')' : '';
+}
+$('rYear').addEventListener('change', renderReport);
+$('rExp').addEventListener('input', function () {
+  var y = $('rYear').value, all = load(EXP_KEY, {}); all[y] = $('rExp').value; save(EXP_KEY, all);
+  var s = yearStats(y); claimLine(s, $('rExp').value); buildPrint(y, s, $('rExp').value);
+});
+function buildPrint(y, s, exp) {
+  var bt = s.trips.filter(function (t) { return t.type === 'business'; }).sort(byTime), e = parseFloat(exp);
+  $('report').innerHTML = '<div class="card"><h1 style="margin:0 0 4px;font-size:20px">Motor vehicle logbook – ' + esc(y) + '</h1>' +
+    '<div class="mut">CRA T2125 / T777 supporting record (business use of vehicle)</div>' +
+    '<p style="margin:10px 0"><b>Name:</b> ' + esc(settings.name || '') + '<br><b>Vehicle:</b> ' + esc(settings.veh || '') + (settings.plate ? ' · ' + esc(settings.plate) : '') + '</p>' +
+    '<table><tr><th>Odometer, Jan 1</th><th>Odometer, Dec 31</th><th class="r">Total km driven</th><th class="r">Business km</th><th class="r">Business use</th></tr>' +
+    '<tr><td>' + (s.odo.s != null ? esc(s.odo.s) : '—') + '</td><td>' + (s.odo.e != null ? esc(s.odo.e) : '—') + '</td><td class="r">' + fmt(s.total) + '</td><td class="r">' + fmt(s.biz) + '</td><td class="r">' + r1(s.pct) + '%</td></tr></table>' +
+    (e > 0 ? '<p><b>Total vehicle expenses:</b> $' + e.toFixed(2) + ' &nbsp; <b>Business portion:</b> $' + (e * s.pct / 100).toFixed(2) + '</p>' : '') +
+    '<h2 style="margin-top:14px">Business trips</h2><table><tr><th>Date</th><th>Time</th><th>From</th><th>To</th><th>Purpose</th><th class="r">Km</th></tr>' +
+    (bt.length ? bt.map(function (t) { return '<tr><td>' + esc(t.date) + '</td><td>' + esc(t.start ? t.start + (t.end ? '–' + t.end : '') : '') + '</td><td>' + esc(t.from) + '</td><td>' + esc(t.to || t.dest) + (t.to && t.dest ? ' (' + esc(t.dest) + ')' : '') + '</td><td>' + esc(t.purpose) + '</td><td class="r">' + fmt(t.km) + '</td></tr>'; }).join('') : '<tr><td colspan="6">No business trips</td></tr>') +
+    '<tr><td colspan="5" class="r"><b>Total business km</b></td><td class="r"><b>' + fmt(s.biz) + '</b></td></tr></table>' +
+    '<p class="mut" style="margin-top:10px">Keep this log and supporting documents for 6 years. Distances recorded by GPS or estimated by driving route; confirm against your odometer.</p></div>';
+}
+$('btnPrint').addEventListener('click', function () { renderReport(); window.print(); });
+function csvCell(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function download(name, text, type) {
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+$('btnCsv').addEventListener('click', function () {
+  var y = $('rYear').value, s = yearStats(y);
+  var rows = [['Date', 'Start', 'End', 'From', 'To', 'Destination', 'Type', 'Purpose', 'Km', 'Odometer start', 'Odometer end']];
+  s.trips.slice().sort(byTime).forEach(function (t) { rows.push([t.date, t.start, t.end, t.from, t.to, t.dest, t.type, t.purpose, t.km, t.odoS, t.odoE]); });
+  rows.push([]); rows.push(['Total business km', fmt(s.biz)]); rows.push(['Total km', fmt(s.total)]); rows.push(['Business use %', r1(s.pct)]);
+  download('mileage-log-' + y + '.csv', '\ufeff' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n'), 'text/csv');
+});
+
+function fillSettings() {
+  $('sName').value = settings.name || ''; $('sVeh').value = settings.veh || ''; $('sPlate').value = settings.plate || '';
+  var y = $('rYear').value || String(new Date().getFullYear()), o = load(ODO_KEY, {})[y] || {};
+  $('sOdoStart').value = o.s != null ? o.s : ''; $('sOdoEnd').value = o.e != null ? o.e : '';
+}
+$('btnSettings').addEventListener('click', function () {
+  settings = { name: $('sName').value.trim(), veh: $('sVeh').value.trim(), plate: $('sPlate').value.trim() }; save(SET_KEY, settings);
+  var y = $('rYear').value || String(new Date().getFullYear()), all = load(ODO_KEY, {});
+  var s = parseFloat($('sOdoStart').value), e = parseFloat($('sOdoEnd').value);
+  all[y] = { s: isNaN(s) ? null : s, e: isNaN(e) ? null : e }; save(ODO_KEY, all);
+  toast('Saved');
+});
+$('btnBackup').addEventListener('click', function () {
+  download('mileage-backup-' + todayStr() + '.json', JSON.stringify({ app: 'mileage', v: 1, trips: trips, settings: settings, odo: load(ODO_KEY, {}), exp: load(EXP_KEY, {}) }), 'application/json');
+  toast('Backup saved');
+});
+$('btnRestore').addEventListener('click', function () { $('fileRestore').click(); });
+$('fileRestore').addEventListener('change', function () {
+  var f = this.files[0], inp = this; if (!f) { return; }
+  var r = new FileReader();
+  r.onload = function () {
+    try {
+      var d = JSON.parse(r.result);
+      if (d.app !== 'mileage' || !Array.isArray(d.trips)) { throw new Error('bad'); }
+      if (!confirm('Replace current data with this backup (' + d.trips.length + ' trips)?')) { return; }
+      trips = d.trips; settings = d.settings || {}; save(TRIPS_KEY, trips); save(SET_KEY, settings); save(ODO_KEY, d.odo || {}); save(EXP_KEY, d.exp || {});
+      toast('Restored ' + trips.length + ' trips'); fillSettings();
+    } catch (e) { toast('Not a valid backup file'); }
+  };
+  r.readAsText(f); inp.value = '';
+});
+
+if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () { }); }
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) { navigator.serviceWorker.register('service-worker.js').catch(function () { }); }
+window.__mileage = { showTab: showTab };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Mileage Log (other\mileage-tracker)
+
+Single-file PWA (`Mileage-Tracker.html`, `manifest.json`, `service-worker.js`, `icons\`) for tracking business/personal driving and producing a CRA-style vehicle logbook. No backend, no API keys, no Google services.
+
+- **Trip recording:** Live GPS (`watchPosition`, ignores fixes with accuracy >50 m and speed jumps >250 km/h, haversine sum, screen wake lock; web apps cannot track with the screen off) or manual entry (OpenStreetMap Nominatim address search + public OSRM driving-route distance, optional round trip).
+- **Trip fields:** date, start/end time, from, to, destination/client, type (business/personal), purpose (required for business), optional odometer start/end, km.
+- **Report tab:** per-year business km, total km (odometer Jan 1/Dec 31 from Settings if given, else sum of trips), business %, optional yearly vehicle expenses -> estimated deductible portion. "Print / save PDF" uses `@media print` on `#report`; CSV download included.
+- **Storage:** localStorage keys `mileageTrips.v1`, `mileageSettings.v1`, `mileageOdo.v1` (per year), `mileageExpenses.v1` (per year). Manual JSON backup/restore (`mileage-backup-YYYY-MM-DD.json`). Never rename keys.
+- **Release:** bump `APP_VERSION` and the service worker `CACHE_NAME` together. Hosting: upload the folder contents by hand (same as Stay Mindful).
+- **Backup repo:** this folder is under `other\`; follow the user's rule for Stay Mindful and do not push it to AutoBat-Backup unless the user says otherwise.
+- **Limits to remember:** OSRM public demo server and Nominatim are free best-effort services (light use only); entered-trip distances are route estimates, not odometer readings.
