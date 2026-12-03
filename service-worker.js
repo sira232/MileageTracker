@@ -1,5 +1,5 @@
 // Network-first so updates arrive immediately; falls back to cache offline.
-const CACHE_NAME = 'mileage-tracker-v5';
+const CACHE_NAME = 'mileage-tracker-v7';
 const ASSETS = ['./Mileage-Tracker.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', function (event) {
